@@ -1,0 +1,13 @@
+--disable-debug
+--disable-crashdump
+--host=wasm32-local-emscripten
+--disable-gui
+--with-package-format=emscripten
+--without-java
+--without-junit
+--disable-cve-tests
+--with-parallelism=14
+--with-lang=en-US
+--without-myspell-dicts
+--without-helppack-integration
+--with-wasm-module=calc writer impress

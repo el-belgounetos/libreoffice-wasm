@@ -1,0 +1,611 @@
+diff --git a/desktop/Executable_soffice_bin.mk b/desktop/Executable_soffice_bin.mk
+index 5987a9a4d..1163ca05a 100644
+--- a/desktop/Executable_soffice_bin.mk
++++ b/desktop/Executable_soffice_bin.mk
+@@ -55,15 +55,12 @@ endif
+ endif
+ 
+ ifeq ($(OS),EMSCRIPTEN)
+-$(call gb_LinkTarget_get_target,$(call gb_Executable_get_linktarget,soffice_bin)) : $(call gb_StaticLibrary_get_linktarget_target,unoembind)
+-$(call gb_LinkTarget_get_headers_target,$(call gb_Executable_get_linktarget,soffice_bin)) : $(call gb_StaticLibrary_get_headers_target,unoembind)
+-$(call gb_LinkTarget__static_lib_dummy_depend,unoembind)
+ 
+ $(call gb_Executable_get_linktarget_target,soffice_bin): \
+     $(gb_CustomTarget_workdir)/desktop/soffice_bin-emscripten-exports/exports
+ 
+ $(eval $(call gb_Executable_add_ldflags,soffice_bin,\
+-	-s EXPORTED_FUNCTIONS=@$(gb_CustomTarget_workdir)/desktop/soffice_bin-emscripten-exports/exports -Wl$(COMMA)--whole-archive $(call gb_StaticLibrary_get_target,unoembind) -Wl$(COMMA)--no-whole-archive \
++	-s EXPORTED_FUNCTIONS=@$(gb_CustomTarget_workdir)/desktop/soffice_bin-emscripten-exports/exports -sERROR_ON_UNDEFINED_SYMBOLS=0 -sWARN_ON_UNDEFINED_SYMBOLS=1 -Wno-undefined \
+ 	$(if $(ENABLE_EMSCRIPTEN_PROXY_TO_PTHREAD), \
+ 	    -sPROXY_TO_PTHREAD=1 \
+ 	    $(if $(DISABLE_GUI),, \
+@@ -77,15 +74,11 @@ $(eval $(call gb_Executable_add_ldflags,soffice_bin, \
+ endif
+ 
+ $(call gb_Executable_get_linktarget_target,soffice_bin): \
+-    $(gb_CustomTarget_workdir)/static/unoembind/bindings_uno.js \
+-    $(SRCDIR)/static/emscripten/uno.js \
+     $(EMSCRIPTEN_EXTRA_SOFFICE_PRE_JS)
+ 
+ $(eval $(call gb_Executable_add_prejs,soffice_bin,$(SRCDIR)/static/emscripten/script.js))
+ 
+ $(eval $(call gb_Executable_add_ldflags,soffice_bin, \
+-    --post-js $(gb_CustomTarget_workdir)/static/unoembind/bindings_uno.js \
+-    --post-js $(SRCDIR)/static/emscripten/uno.js \
+     $(foreach i,$(EMSCRIPTEN_EXTRA_SOFFICE_PRE_JS),--pre-js $(i)) \
+ ))
+ 
+diff --git a/desktop/Library_sofficeapp.mk b/desktop/Library_sofficeapp.mk
+index 4e24628d9..72f7b43e9 100644
+--- a/desktop/Library_sofficeapp.mk
++++ b/desktop/Library_sofficeapp.mk
+@@ -37,11 +37,6 @@ $(eval $(call gb_Library_use_custom_headers,sofficeapp,\
+ 	officecfg/registry \
+ ))
+ 
+-ifeq ($(OS),EMSCRIPTEN)
+-$(eval $(call gb_Library_use_custom_headers,sofficeapp, \
+-    static/unoembind \
+-))
+-endif
+ 
+ $(eval $(call gb_Library_use_api,sofficeapp,\
+ 	udkapi \
+@@ -122,7 +117,6 @@ $(eval $(call gb_Library_add_exception_objects,sofficeapp,\
+     desktop/source/app/cmdlinehelp \
+     desktop/source/app/desktopcontext \
+     desktop/source/app/dispatchwatcher \
+-    desktop/source/app/initjsunoscripting \
+     desktop/source/app/langselect \
+     desktop/source/app/lockfile2 \
+     desktop/source/app/officeipcthread \
+diff --git a/desktop/source/app/appinit.cxx b/desktop/source/app/appinit.cxx
+index c1abcca75..9ce8f68aa 100644
+--- a/desktop/source/app/appinit.cxx
++++ b/desktop/source/app/appinit.cxx
+@@ -46,7 +46,6 @@
+ #include <map>
+ 
+ #if defined __EMSCRIPTEN__
+-#include <initjsunoscripting.hxx>
+ #endif
+ 
+ using namespace ::com::sun::star::uno;
+@@ -85,9 +84,6 @@ void Desktop::InitApplicationServiceManager()
+         UNO_QUERY_THROW);
+ #endif
+     comphelper::setProcessServiceFactory(sm);
+-#if defined __EMSCRIPTEN__
+-    initJsUnoScripting();
+-#endif
+ }
+ 
+ void Desktop::RegisterServices()
+diff --git a/desktop/source/lib/init.cxx b/desktop/source/lib/init.cxx
+index d56799763..36bf3946e 100644
+--- a/desktop/source/lib/init.cxx
++++ b/desktop/source/lib/init.cxx
+@@ -48,7 +48,6 @@
+ #endif
+ 
+ #ifdef __EMSCRIPTEN__
+-#include <initjsunoscripting.hxx>
+ #include <osl/detail/emscripten-bootstrap.h>
+ #endif
+ 
+@@ -310,6 +309,7 @@ constexpr ExtensionMap aWriterExtensionMap[] =
+     { "txt",   u"Text"_ustr },
+     { "xhtml", u"XHTML Writer File"_ustr },
+     { "png",   u"writer_png_Export"_ustr },
++    { "jpg",   u"writer_jpg_Export"_ustr },
+     { "xml",   u"writer_indexing_export"_ustr },
+     { "md",    u"Markdown"_ustr },
+ };
+@@ -327,6 +327,7 @@ constexpr ExtensionMap aCalcExtensionMap[] =
+     { "xlsm",  u"Calc Office Open XML VBA"_ustr },
+     { "xlsx",  u"Calc Office Open XML"_ustr },
+     { "png",   u"calc_png_Export"_ustr },
++    { "jpg",   u"calc_jpg_Export"_ustr },
+ };
+ 
+ constexpr ExtensionMap aImpressExtensionMap[] =
+@@ -348,6 +349,7 @@ constexpr ExtensionMap aImpressExtensionMap[] =
+     { "svg",   u"impress_svg_Export"_ustr },
+     { "xhtml", u"XHTML Impress File"_ustr },
+     { "png",   u"impress_png_Export"_ustr },
++    { "jpg",   u"impress_jpg_Export"_ustr },
+     { "bmp",   u"impress_bmp_Export"_ustr },
+     { "gif",   u"impress_gif_Export"_ustr },
+     { "tif",   u"impress_tif_Export"_ustr },
+@@ -363,6 +365,7 @@ constexpr ExtensionMap aDrawExtensionMap[] =
+     { "svg",   u"draw_svg_Export"_ustr },
+     { "xhtml", u"XHTML Draw File"_ustr },
+     { "png",   u"draw_png_Export"_ustr },
++    { "jpg",   u"draw_jpg_Export"_ustr },
+ };
+ 
+ OUString getUString(const char* pString)
+@@ -7709,9 +7712,6 @@ static bool initialize_uno(const OUString& aAppProgramURL)
+     xSFactory.set(xFactory, uno::UNO_QUERY_THROW);
+     comphelper::setProcessServiceFactory(xSFactory);
+ 
+-#if defined __EMSCRIPTEN__
+-    initJsUnoScripting();
+-#endif
+ 
+     SAL_INFO("lok", "Uno initialized  - " <<  xContext.is());
+ 
+@@ -8532,3 +8532,5 @@ static void lo_destroy(LibreOfficeKit* pThis)
+ } // extern "C"
+ 
+ /* vim:set shiftwidth=4 softtabstop=4 expandtab: */
++
++#include "lok_exports.inc"
+diff --git a/desktop/source/lib/lok_exports.inc b/desktop/source/lib/lok_exports.inc
+new file mode 100755
+index 000000000..feaeed464
+--- /dev/null
++++ b/desktop/source/lib/lok_exports.inc
+@@ -0,0 +1,235 @@
++// C entry points of LibreOfficeKit for JavaScript, one per function the page calls.
++// Included at the end of desktop/source/lib/init.cxx, so the linker always keeps them.
++// Names follow @matbee/libreoffice-converter, whose browser.js drives them unchanged.
++//
++// SPDX-License-Identifier: MIT
++
++#include <cstdlib>
++#include <deque>
++#include <mutex>
++
++#define LOK_JS extern "C" __attribute__((visibility("default"), used))
++
++namespace esperan
++{
++struct Event
++{
++    int type;
++    std::string payload;
++};
++
++std::mutex g_eventMutex;
++std::deque<Event> g_events;
++
++void queueEvent(int type, const char* payload, void*)
++{
++    std::lock_guard<std::mutex> guard(g_eventMutex);
++    g_events.push_back({ type, payload ? payload : "" });
++}
++
++int pollNothing(void*, int) { return 0; }
++void wakeNothing(void*) {}
++}
++
++// --- Office ---------------------------------------------------------------------------------
++
++LOK_JS LibreOfficeKitDocument* lok_documentLoad(LibreOfficeKit* kit, const char* url)
++{
++    return kit->pClass->documentLoad(kit, url);
++}
++LOK_JS LibreOfficeKitDocument* lok_documentLoadWithOptions(LibreOfficeKit* kit, const char* url,
++                                                           const char* options)
++{
++    return kit->pClass->documentLoadWithOptions(kit, url, options);
++}
++LOK_JS char* lok_getError(LibreOfficeKit* kit) { return kit->pClass->getError(kit); }
++LOK_JS void lok_destroy(LibreOfficeKit* kit) { kit->pClass->destroy(kit); }
++LOK_JS char* lok_getVersionInfo(LibreOfficeKit* kit) { return kit->pClass->getVersionInfo(kit); }
++LOK_JS char* lok_getFilterTypes(LibreOfficeKit* kit) { return kit->pClass->getFilterTypes(kit); }
++LOK_JS void lok_trimMemory(LibreOfficeKit* kit, int target) { kit->pClass->trimMemory(kit, target); }
++LOK_JS void lok_setDocumentPassword(LibreOfficeKit* kit, const char* url, const char* password)
++{
++    kit->pClass->setDocumentPassword(kit, url, password);
++}
++LOK_JS char* lok_extractRequest(LibreOfficeKit* kit, const char* path)
++{
++    return kit->pClass->extractRequest(kit, path);
++}
++
++// Runs the posted events in the calling thread instead of waiting for a main loop.
++LOK_JS void lok_enableSyncEvents()
++{
++    vcl::lok::registerPollCallbacks(esperan::pollNothing, esperan::wakeNothing, nullptr);
++}
++LOK_JS void lok_disableSyncEvents() { vcl::lok::unregisterPollCallbacks(); }
++
++// A damaged package is repaired only when the caller allows it, and it can tell the user.
++LOK_JS void lok_setRepairAllowed(int allowed)
++{
++    setenv("ESPERAN_REPAIR", allowed ? "1" : "0", 1);
++    unsetenv("ESPERAN_REPAIRED");
++}
++LOK_JS int lok_wasRepaired() { return getenv("ESPERAN_REPAIRED") ? 1 : 0; }
++
++// --- Document -------------------------------------------------------------------------------
++
++#define LOK_DOC LibreOfficeKitDocument* doc
++
++LOK_JS int lok_documentSaveAs(LOK_DOC, const char* url, const char* format, const char* options)
++{
++    return doc->pClass->saveAs(doc, url, format, options);
++}
++LOK_JS void lok_documentDestroy(LOK_DOC) { doc->pClass->destroy(doc); }
++LOK_JS int lok_documentGetDocumentType(LOK_DOC) { return doc->pClass->getDocumentType(doc); }
++LOK_JS int lok_documentGetParts(LOK_DOC) { return doc->pClass->getParts(doc); }
++LOK_JS int lok_documentGetPart(LOK_DOC) { return doc->pClass->getPart(doc); }
++LOK_JS void lok_documentSetPart(LOK_DOC, int part) { doc->pClass->setPart(doc, part); }
++LOK_JS void lok_documentSetEditMode(LOK_DOC, int mode) { SfxLokHelper::setEditMode(mode, getTiledRenderable(doc)); }
++LOK_JS char* lok_documentGetPartName(LOK_DOC, int part)
++{
++    return doc->pClass->getPartName(doc, part);
++}
++LOK_JS char* lok_documentGetPartInfo(LOK_DOC, int part)
++{
++    return doc->pClass->getPartInfo(doc, part);
++}
++LOK_JS char* lok_documentGetPartPageRectangles(LOK_DOC)
++{
++    return doc->pClass->getPartPageRectangles(doc);
++}
++LOK_JS void lok_documentGetDocumentSize(LOK_DOC, long* width, long* height)
++{
++    doc->pClass->getDocumentSize(doc, width, height);
++}
++LOK_JS void lok_documentGetDataArea(LOK_DOC, int part, long* column, long* row)
++{
++    doc->pClass->getDataArea(doc, part, column, row);
++}
++LOK_JS void lok_documentInitializeForRendering(LOK_DOC, const char* arguments)
++{
++    doc->pClass->initializeForRendering(doc, arguments);
++}
++LOK_JS int lok_documentGetTileMode(LOK_DOC) { return doc->pClass->getTileMode(doc); }
++LOK_JS void lok_documentPaintTile(LOK_DOC, unsigned char* buffer, int canvasWidth, int canvasHeight,
++                                  int x, int y, int width, int height)
++{
++    doc->pClass->paintTile(doc, buffer, canvasWidth, canvasHeight, x, y, width, height);
++}
++LOK_JS void lok_documentPostUnoCommand(LOK_DOC, const char* command, const char* arguments,
++                                       int notify)
++{
++    doc->pClass->postUnoCommand(doc, command, arguments, notify != 0);
++}
++LOK_JS char* lok_documentGetCommandValues(LOK_DOC, const char* command)
++{
++    return doc->pClass->getCommandValues(doc, command);
++}
++
++// --- Views, input and selection -------------------------------------------------------------
++
++LOK_JS int lok_documentCreateView(LOK_DOC) { return doc->pClass->createView(doc); }
++LOK_JS int lok_documentCreateViewWithOptions(LOK_DOC, const char* options)
++{
++    return doc->pClass->createViewWithOptions(doc, options);
++}
++LOK_JS void lok_documentDestroyView(LOK_DOC, int view) { doc->pClass->destroyView(doc, view); }
++LOK_JS void lok_documentSetView(LOK_DOC, int view) { doc->pClass->setView(doc, view); }
++LOK_JS int lok_documentGetView(LOK_DOC) { return doc->pClass->getView(doc); }
++LOK_JS int lok_documentGetViewsCount(LOK_DOC) { return doc->pClass->getViewsCount(doc); }
++LOK_JS int lok_documentGetEditMode(LOK_DOC) { return doc->pClass->getEditMode(doc); }
++LOK_JS void lok_documentSetClientZoom(LOK_DOC, int pixelWidth, int pixelHeight, int twipWidth,
++                                      int twipHeight)
++{
++    doc->pClass->setClientZoom(doc, pixelWidth, pixelHeight, twipWidth, twipHeight);
++}
++LOK_JS void lok_documentSetClientVisibleArea(LOK_DOC, int x, int y, int width, int height)
++{
++    doc->pClass->setClientVisibleArea(doc, x, y, width, height);
++}
++LOK_JS void lok_documentPostKeyEvent(LOK_DOC, int type, int charCode, int keyCode)
++{
++    doc->pClass->postKeyEvent(doc, type, charCode, keyCode);
++}
++LOK_JS void lok_documentPostMouseEvent(LOK_DOC, int type, int x, int y, int count, int buttons,
++                                       int modifier)
++{
++    doc->pClass->postMouseEvent(doc, type, x, y, count, buttons, modifier);
++}
++LOK_JS void lok_documentSetTextSelection(LOK_DOC, int type, int x, int y)
++{
++    doc->pClass->setTextSelection(doc, type, x, y);
++}
++LOK_JS char* lok_documentGetTextSelection(LOK_DOC, const char* mimeType, char** usedMimeType)
++{
++    return doc->pClass->getTextSelection(doc, mimeType, usedMimeType);
++}
++LOK_JS int lok_documentGetSelectionType(LOK_DOC) { return doc->pClass->getSelectionType(doc); }
++LOK_JS void lok_documentResetSelection(LOK_DOC) { doc->pClass->resetSelection(doc); }
++LOK_JS int lok_documentPaste(LOK_DOC, const char* mimeType, const char* data, int size)
++{
++    return doc->pClass->paste(doc, mimeType, data, size) ? 1 : 0;
++}
++LOK_JS void lok_documentSetAccessibilityState(LOK_DOC, int view, int enabled)
++{
++    doc->pClass->setAccessibilityState(doc, view, enabled != 0);
++}
++LOK_JS char* lok_documentGetA11yFocusedParagraph(LOK_DOC)
++{
++    return doc->pClass->getA11yFocusedParagraph(doc);
++}
++LOK_JS int lok_documentGetA11yCaretPosition(LOK_DOC)
++{
++    return doc->pClass->getA11yCaretPosition(doc);
++}
++
++// --- Events, read by the page one at a time ---------------------------------------------------
++
++LOK_JS void lok_documentRegisterCallback(LOK_DOC)
++{
++    doc->pClass->registerCallback(doc, esperan::queueEvent, nullptr);
++}
++LOK_JS void lok_documentUnregisterCallback(LOK_DOC)
++{
++    doc->pClass->registerCallback(doc, nullptr, nullptr);
++}
++LOK_JS int lok_getCallbackEventCount()
++{
++    std::lock_guard<std::mutex> guard(esperan::g_eventMutex);
++    return static_cast<int>(esperan::g_events.size());
++}
++LOK_JS int lok_hasCallbackEvents() { return lok_getCallbackEventCount() > 0 ? 1 : 0; }
++LOK_JS void lok_clearCallbackQueue()
++{
++    std::lock_guard<std::mutex> guard(esperan::g_eventMutex);
++    esperan::g_events.clear();
++}
++// Copies the oldest event into the buffer, cut to its size, and returns its type; -1 when none.
++LOK_JS int lok_pollCallback(char* buffer, int size, int* length)
++{
++    std::lock_guard<std::mutex> guard(esperan::g_eventMutex);
++    if (esperan::g_events.empty())
++        return -1;
++    const esperan::Event event = std::move(esperan::g_events.front());
++    esperan::g_events.pop_front();
++    if (length)
++        *length = static_cast<int>(event.payload.size());
++    if (buffer && size > 0)
++    {
++        const size_t copied = std::min(event.payload.size(), static_cast<size_t>(size - 1));
++        std::memcpy(buffer, event.payload.data(), copied);
++        buffer[copied] = 0;
++    }
++    return event.type;
++}
++LOK_JS void lok_flushCallbacks(LOK_DOC)
++{
++    (void)doc;
++    SolarMutexGuard guard;
++    Scheduler::ProcessEventsToIdle();
++}
++
++/// The loop of a host that draws; a conversion never needs it.
++LOK_JS void lok_runLoop(LibreOfficeKit* kit)
++{
++    kit->pClass->runLoop(kit, esperan::pollNothing, esperan::wakeNothing, nullptr);
++}
+diff --git a/desktop/source/lib/lokinteractionhandler.cxx b/desktop/source/lib/lokinteractionhandler.cxx
+index 858793b85..148afbd2d 100644
+--- a/desktop/source/lib/lokinteractionhandler.cxx
++++ b/desktop/source/lib/lokinteractionhandler.cxx
+@@ -23,6 +23,8 @@
+ #include <cppuhelper/supportsservice.hxx>
+ 
+ #include <com/sun/star/document/BrokenPackageRequest.hpp>
++#include <com/sun/star/document/FilterOptionsRequest.hpp>
++#include <com/sun/star/document/XInteractionFilterOptions.hpp>
+ #include <com/sun/star/document/FontsDisallowEditingRequest.hpp>
+ #include <com/sun/star/beans/NamedValue.hpp>
+ #include <com/sun/star/task/XInteractionAbort.hpp>
+@@ -165,14 +167,34 @@ bool ShouldFallbackToStandard(const uno::Reference<task::XInteractionRequest>& x
+     return false;
+ }
+ 
++/// Nobody can answer a dialog here: a damaged package is repaired only when the caller allowed it,
++/// filter options keep the values given, the other questions are approved (macros stay disabled).
+ bool FallbackToStandard(const uno::Reference<task::XInteractionRequest>& xRequest)
+ {
+-    auto xInteraction(task::InteractionHandler::createWithParent(
+-        comphelper::getProcessComponentContext(), nullptr));
+-
+-    if (xInteraction.is())
+-        xInteraction->handleInteractionRequest(xRequest);
++    uno::Any const request(xRequest->getRequest());
++    auto const aContinuations = xRequest->getContinuations();
+ 
++    if (document::BrokenPackageRequest aBroken; request >>= aBroken)
++    {
++        const char* pAllowed = getenv("ESPERAN_REPAIR");
++        if (!pAllowed || *pAllowed != '1')
++            return true;
++        setenv("ESPERAN_REPAIRED", "1", 1);
++    }
++    if (document::FilterOptionsRequest aOptions; request >>= aOptions)
++    {
++        for (auto const& c : aContinuations)
++        {
++            uno::Reference<document::XInteractionFilterOptions> xOptions(c, uno::UNO_QUERY);
++            if (xOptions.is())
++            {
++                xOptions->setFilterOptions(aOptions.rProperties);
++                xOptions->select();
++                return true;
++            }
++        }
++    }
++    selectApproved(aContinuations);
+     return true;
+ }
+ 
+diff --git a/desktop/util/Executable_soffice_bin-emscripten-exports b/desktop/util/Executable_soffice_bin-emscripten-exports
+index 2206ccccb..0b5c98faa 100644
+--- a/desktop/util/Executable_soffice_bin-emscripten-exports
++++ b/desktop/util/Executable_soffice_bin-emscripten-exports
+@@ -12,3 +12,60 @@ _lok_preinit
+ _lok_preinit_2
+ _malloc
+ _free
++_lok_clearCallbackQueue
++_lok_destroy
++_lok_disableSyncEvents
++_lok_documentCreateView
++_lok_documentCreateViewWithOptions
++_lok_documentDestroy
++_lok_documentDestroyView
++_lok_documentGetA11yCaretPosition
++_lok_documentGetA11yFocusedParagraph
++_lok_documentGetCommandValues
++_lok_documentGetDataArea
++_lok_documentGetDocumentSize
++_lok_documentGetDocumentType
++_lok_documentGetEditMode
++_lok_documentGetPart
++_lok_documentGetPartInfo
++_lok_documentGetPartName
++_lok_documentGetPartPageRectangles
++_lok_documentGetParts
++_lok_documentGetSelectionType
++_lok_documentGetTextSelection
++_lok_documentGetTileMode
++_lok_documentGetView
++_lok_documentGetViewsCount
++_lok_documentInitializeForRendering
++_lok_documentLoad
++_lok_documentLoadWithOptions
++_lok_documentPaintTile
++_lok_documentPaste
++_lok_documentPostKeyEvent
++_lok_documentPostMouseEvent
++_lok_documentPostUnoCommand
++_lok_documentRegisterCallback
++_lok_documentResetSelection
++_lok_documentSaveAs
++_lok_documentSetAccessibilityState
++_lok_documentSetClientVisibleArea
++_lok_documentSetClientZoom
++_lok_documentSetPart
++_lok_documentSetTextSelection
++_lok_documentSetView
++_lok_documentUnregisterCallback
++_lok_enableSyncEvents
++_lok_extractRequest
++_lok_flushCallbacks
++_lok_getCallbackEventCount
++_lok_getError
++_lok_getFilterTypes
++_lok_getVersionInfo
++_lok_hasCallbackEvents
++_lok_pollCallback
++_lok_setDocumentPassword
++_lok_setRepairAllowed
++_lok_trimMemory
++_lok_wasRepaired
++_lok_documentSetEditMode
++_lok_runLoop
+diff --git a/sc/source/ui/view/tabvwshh.cxx b/sc/source/ui/view/tabvwshh.cxx
+index f7532e6f0..a2c8dd305 100644
+--- a/sc/source/ui/view/tabvwshh.cxx
++++ b/sc/source/ui/view/tabvwshh.cxx
+@@ -25,6 +25,7 @@
+ #include <svx/svdview.hxx>
+ #include <sfx2/objsh.hxx>
+ #include <sfx2/request.hxx>
++#include <comphelper/lok.hxx>
+ #include <svtools/querydialog.hxx>
+ #include <basic/sbxcore.hxx>
+ #include <svl/stritem.hxx>
+@@ -265,6 +266,9 @@ bool ScTabViewShell::ExecuteRetypePassDlg(ScPasswordHash eDesiredHash)
+ 
+ void ScTabViewShell::ExecuteOnlyActiveSheetSavedDlg()
+ {
++    if (comphelper::LibreOfficeKit::isActive())
++        return; // nobody answers a dialog there
++
+     QueryDialog aQueryDialog(
+         GetFrameWeld(), ScResId(STR_WARN_ONLYACTIVESHEET_TITLE),
+         ScResId(STR_WARN_ONLYACTIVESHEET_TEXT), ScResId(STR_WARN_ONLYACTIVESHEET_QUEST), true);
+diff --git a/sfx2/source/doc/objstor.cxx b/sfx2/source/doc/objstor.cxx
+index 2ecda4102..9eb1c5d71 100644
+--- a/sfx2/source/doc/objstor.cxx
++++ b/sfx2/source/doc/objstor.cxx
+@@ -1128,7 +1128,6 @@ ErrCode SfxObjectShell::HandleFilter( SfxMedium* pMedium, SfxObjectShell const *
+     SfxItemSet& rSet = pMedium->GetItemSet();
+     const SfxStringItem* pOptions = rSet.GetItem(SID_FILE_FILTEROPTIONS, false);
+     const SfxUnoAnyItem* pData = rSet.GetItem(SID_FILTER_DATA, false);
+-    const bool bTiledRendering = comphelper::LibreOfficeKit::isActive();
+ 
+     // Process earlier as the input could contain express detection instructions.
+     // This is relevant for "automatic" use case. For interactive use case the
+@@ -1136,7 +1135,7 @@ ErrCode SfxObjectShell::HandleFilter( SfxMedium* pMedium, SfxObjectShell const *
+     // interactive state). For now this is focused on CSV files.
+     DetectFilterOptions(pMedium);
+ 
+-    if ( !pData && (bTiledRendering || !pOptions) )
++    if ( !pData && !pOptions )
+     {
+         css::uno::Reference< XMultiServiceFactory > xServiceManager = ::comphelper::getProcessServiceFactory();
+         css::uno::Reference< XNameAccess > xFilterCFG;
+diff --git a/solenv/gbuild/platform/EMSCRIPTEN_INTEL_GCC.mk b/solenv/gbuild/platform/EMSCRIPTEN_INTEL_GCC.mk
+index 17bc0ba3f..e22d65f2c 100644
+--- a/solenv/gbuild/platform/EMSCRIPTEN_INTEL_GCC.mk
++++ b/solenv/gbuild/platform/EMSCRIPTEN_INTEL_GCC.mk
+@@ -15,19 +15,19 @@ gb_EMSCRIPTEN_CPPFLAGS := -pthread -s USE_PTHREADS=1 -D_LARGEFILE64_SOURCE -D_LA
+ gb_EMSCRIPTEN_LDFLAGS := $(gb_EMSCRIPTEN_CPPFLAGS)
+ 
+ # Initial memory size
+-gb_EMSCRIPTEN_LDFLAGS += -s TOTAL_MEMORY=1GB
++gb_EMSCRIPTEN_LDFLAGS += -s INITIAL_MEMORY=512MB -s ALLOW_MEMORY_GROWTH=1 -s MAXIMUM_MEMORY=4GB
+ 
+ ifeq ($(ENABLE_EMSCRIPTEN_PROXY_TO_PTHREAD),)
+ gb_EMSCRIPTEN_LDFLAGS += -sPTHREAD_POOL_SIZE=7
+ endif
+ 
+ # Double the main thread stack size, but keep the default value for other threads:
+-gb_EMSCRIPTEN_LDFLAGS += -sSTACK_SIZE=131072 -sDEFAULT_PTHREAD_STACK_SIZE=65536
++gb_EMSCRIPTEN_LDFLAGS += -sSTACK_SIZE=5MB -sDEFAULT_PTHREAD_STACK_SIZE=2MB -sPTHREAD_POOL_SIZE=16
+ 
+ # To keep the link time (and memory) down, prevent all rewriting options from wasm-emscripten-finalize
+ # See emscripten.py, finalize_wasm, modify_wasm = True
+ # So we need WASM_BIGINT=1 and ASSERTIONS=1 (2 implies STACK_OVERFLOW_CHECK)
+-gb_EMSCRIPTEN_LDFLAGS += --bind -s FORCE_FILESYSTEM=1 -s WASM_BIGINT=1 -s ERROR_ON_UNDEFINED_SYMBOLS=1 -s FETCH=1 -s ASSERTIONS=1 -s EXIT_RUNTIME=0 -s EXPORTED_RUNTIME_METHODS=["UTF16ToString","stringToUTF16","UTF8ToString","ccall","cwrap","addOnPreMain","addOnPostRun","registerType","throwBindingError","ClassHandle","HEAPU16","HEAPU32"$(if $(ENABLE_QT6),$(COMMA)"FS"$(COMMA)"callMain"$(COMMA)"specialHTMLTargets")]
++gb_EMSCRIPTEN_LDFLAGS += --bind -s FORCE_FILESYSTEM=1 -s WASM_BIGINT=1 -s ERROR_ON_UNDEFINED_SYMBOLS=1 -s FETCH=1 -s ASSERTIONS=1 -s EXIT_RUNTIME=0 -s EXPORTED_RUNTIME_METHODS=["UTF16ToString","stringToUTF16","UTF8ToString","ccall","cwrap","addOnPreMain","addOnPostRun","registerType","throwBindingError","ClassHandle","HEAPU8","HEAP32","HEAPU16","HEAPU32","FS","ENV","wasmMemory"$(if $(ENABLE_QT6),$(COMMA)"FS"$(COMMA)"callMain"$(COMMA)"specialHTMLTargets")]
+ gb_EMSCRIPTEN_QTDEFS := -DQT_NO_LINKED_LIST -DQT_NO_JAVA_STYLE_ITERATORS -DQT_NO_EXCEPTIONS -DQT_NO_DEBUG -DQT_WIDGETS_LIB -DQT_GUI_LIB -DQT_CORE_LIB
+ 
+ ifeq ($(ENABLE_EMSCRIPTEN_JSPI),TRUE)
+@@ -43,7 +43,8 @@ endif
+ gb_Executable_EXT := .js
+ gb_EMSCRIPTEN_EXCEPT = -fwasm-exceptions -s SUPPORT_LONGJMP=wasm
+ 
+-gb_CXXFLAGS += $(gb_EMSCRIPTEN_CPPFLAGS)
++# The bundled libraries catch their own exceptions: without this flag their first one aborts the engine.
++gb_CXXFLAGS += $(gb_EMSCRIPTEN_CPPFLAGS) $(gb_EMSCRIPTEN_EXCEPT)
+ 
+ # Here we don't use += because gb_LinkTarget_EXCEPTIONFLAGS from com_GCC_defs.mk contains -fexceptions and
+ # gb_EMSCRIPTEN_EXCEPT already has -fwasm-exceptions
+diff --git a/sw/source/filter/html/htmlforw.cxx b/sw/source/filter/html/htmlforw.cxx
+index 808ffeff8..07f550644 100644
+--- a/sw/source/filter/html/htmlforw.cxx
++++ b/sw/source/filter/html/htmlforw.cxx
+@@ -23,6 +23,7 @@
+ #include <com/sun/star/frame/XModel.hpp>
+ #include <com/sun/star/script/XEventAttacherManager.hpp>
+ #include <com/sun/star/drawing/XDrawPageSupplier.hpp>
++#include <com/sun/star/uno/RuntimeException.hpp>
+ #include <com/sun/star/form/XFormsSupplier.hpp>
+ #include <com/sun/star/form/XForm.hpp>
+ #include <com/sun/star/form/FormComponentType.hpp>
+@@ -361,7 +362,15 @@ void SwHTMLWriter::OutHiddenForms()
+     OSL_ENSURE( xFormsSupplier.is(),
+             "XFormsSupplier not received from XDrawPage" );
+ 
+-    uno::Reference< container::XNameContainer > xTmp = xFormsSupplier->getForms();
++    uno::Reference< container::XNameContainer > xTmp;
++    try
++    {
++        xTmp = xFormsSupplier->getForms();
++    }
++    catch (const uno::RuntimeException&)
++    {
++        return; // built without the form components: there is no form to write
++    }
+     OSL_ENSURE( xTmp.is(), "XForms not received" );
+     uno::Reference< container::XIndexContainer > xForms( xTmp, uno::UNO_QUERY );
+     OSL_ENSURE( xForms.is(), "XForms without container::XIndexContainer?" );
