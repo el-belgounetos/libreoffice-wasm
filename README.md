@@ -1,6 +1,6 @@
 # LibreOffice for the browser: patch and build recipe
 
-A short patch on the official LibreOffice 26.8.4.1 sources, and the scripts that build Writer, Calc and Impress as WebAssembly without a window. JavaScript drives the engine through LibreOfficeKit, inside a Web Worker. This repository holds the exact changes behind the binaries; it holds no binary.
+A short patch on the official LibreOffice 26.8.4.1 sources, and the scripts that build Writer, Calc and Impress as WebAssembly without a window. JavaScript drives the engine through LibreOfficeKit, inside a Web Worker. This repository holds the exact changes behind the binaries; the files ready to serve are in its [releases](https://github.com/el-belgounetos/libreoffice-wasm/releases).
 
 | | Version |
 |---|---|
@@ -25,7 +25,7 @@ node pack.mjs --build out/engine --icu out/icu --browser browser.js --out files 
 
 `browser.js` is `dist/browser.js` of the npm package `@matbee/libreoffice-converter` 2.7.2. `files.json` holds the size and the SHA-256 of each file.
 
-The [Build workflow](.github/workflows/build.yml) runs the same steps on a machine of GitHub, from nothing. It needs about five hours of a four-core machine, so a second job takes over from the first when time runs out.
+The [Build workflow](.github/workflows/build.yml) runs the same steps on a machine of GitHub, from nothing. It took 1 h 51 for the release 0.1; a second job takes over from the first if time ever runs out.
 
 ## What the patch changes
 

@@ -65,6 +65,16 @@ jobs:
             SHA256SUMS
           if-no-files-found: error
 
+  out-of-time:
+    needs: [first-pass, second-pass]
+    if: ${{ !cancelled() && needs.second-pass.outputs.done == 'false' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Say that nothing was built
+        run: |
+          echo "::error::Two passes were not enough. Run the workflow again: it goes on from the cache."
+          exit 1
+
   release:
     needs: pack
     if: ${{ !cancelled() && needs.pack.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.release_tag != '' }}
