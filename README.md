@@ -17,7 +17,15 @@ source emsdk/emsdk_env.sh
 bash build.sh lo out
 ```
 
-`out/engine` receives `soffice.js`, `soffice.wasm`, `soffice.data` and its metadata; `out/icu` the language tables. These steps were run one after the other on one source tree; the scripts, as arranged here, have not been replayed from an empty machine.
+`out/engine` receives `soffice.js`, `soffice.wasm`, `soffice.data` and its metadata; `out/icu` the language tables. Then cut them into the files a page downloads as it needs them, compressed with Brotli:
+
+```bash
+node pack.mjs --build out/engine --icu out/icu --browser browser.js --out files --manifest files.json
+```
+
+`browser.js` is `dist/browser.js` of the npm package `@matbee/libreoffice-converter` 2.7.2. `files.json` holds the size and the SHA-256 of each file.
+
+The [Build workflow](.github/workflows/build.yml) runs the same steps on a machine of GitHub, from nothing. It needs about five hours of a four-core machine, so a second job takes over from the first when time runs out.
 
 ## What the patch changes
 

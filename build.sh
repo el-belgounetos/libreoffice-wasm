@@ -14,6 +14,11 @@ if [ ! -f config_host.mk ]; then
 	cp "$here/autogen.input" autogen.input
 	./autogen.sh
 fi
+# About a hundred archives of other projects: a server that drops one is asked again.
+for attempt in 1 2 3; do
+	make fetch && break
+	[ "$attempt" -lt 3 ]
+done
 make
 
 # The language tables become a file of the virtual disk (ICU_DATA): link the empty library.

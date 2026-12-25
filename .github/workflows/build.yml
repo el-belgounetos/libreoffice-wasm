@@ -1,0 +1,86 @@
+# Builds the files of a release from the official sources, on a machine of GitHub.
+# Started by hand it publishes only when a tag is given; a branch build/* never publishes.
+name: Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Publish the files under this new tag, such as 26.8.4.1-1 (empty: build only)"
+        type: string
+        default: ""
+  push:
+    branches: ["build/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+
+jobs:
+  first-pass:
+    uses: ./.github/workflows/compile.yml
+    with:
+      pass: "1"
+
+  second-pass:
+    needs: first-pass
+    if: needs.first-pass.outputs.done != 'true'
+    uses: ./.github/workflows/compile.yml
+    with:
+      pass: "2"
+
+  pack:
+    needs: [first-pass, second-pass]
+    if: ${{ !cancelled() && (needs.first-pass.outputs.done == 'true' || needs.second-pass.outputs.done == 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      BRIDGE: "@matbee/libreoffice-converter@2.7.2"
+      BRIDGE_SHA256: 5650066a959e9f8c80722830405afbc0879a0ab98a2f2684aeed75ecb80fd6bc
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v7
+        with:
+          name: engine
+          path: out
+      - name: Cut and compress
+        run: |
+          npm pack --silent "$BRIDGE"
+          tar -xzf matbee-libreoffice-converter-*.tgz package/dist/browser.js
+          echo "$BRIDGE_SHA256  package/dist/browser.js" | sha256sum --check
+          node pack.mjs --build out/engine --icu out/icu --browser package/dist/browser.js --out files --manifest files.json
+          (cd files && sha256sum *) | tee SHA256SUMS
+          { echo '```text'; cat SHA256SUMS; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: files
+          path: |
+            files
+            files.json
+            SHA256SUMS
+          if-no-files-found: error
+
+  release:
+    needs: pack
+    if: ${{ !cancelled() && needs.pack.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.release_tag != '' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: files
+          path: built
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          { sed "s/{tag}/$TAG/g" release-notes.md; echo '```text'; cat built/SHA256SUMS; echo '```'; } > notes.md
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "LibreOffice for WebAssembly, $TAG" --notes-file notes.md built/files/* built/files.json

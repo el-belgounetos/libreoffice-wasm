@@ -1,0 +1,98 @@
+# One pass of the compilation. A job lasts six hours at most: a pass that runs out of time keeps
+# what it compiled in the cache of ccache, and the next one goes on from there.
+name: Compile
+
+on:
+  workflow_call:
+    inputs:
+      pass:
+        type: string
+        required: true
+    outputs:
+      done:
+        description: Whether the engine is built
+        value: ${{ jobs.compile.outputs.done }}
+
+env:
+  LIBREOFFICE_TAG: libreoffice-26.8.4.1
+  EMSCRIPTEN: 4.0.10
+
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    outputs:
+      done: ${{ steps.build.outputs.done }}
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/ccache
+      CCACHE_MAXSIZE: 4G
+      CCACHE_COMPRESS: "1"
+      # The compilers are unpacked again on each machine: their dates say nothing.
+      CCACHE_COMPILERCHECK: content
+      CCACHE_SLOPPINESS: include_file_mtime,include_file_ctime,time_macros
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: recipe
+      - name: Packages
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends autoconf automake bison ccache flex gettext gperf libtool pkg-config nasm cmake ninja-build libarchive-zip-perl libfont-ttf-perl libxml-parser-perl libxml2-utils xsltproc libxml2-dev libxslt1-dev libnss3-dev libssl-dev libfontconfig-dev libfreetype-dev zlib1g-dev uuid-dev libcups2-dev libkrb5-dev libxrandr-dev python3-dev python3-setuptools zip unzip brotli build-essential
+      - name: Sources
+        run: |
+          git clone -q --depth 1 --branch "$LIBREOFFICE_TAG" https://github.com/LibreOffice/core lo
+          git clone -q --depth 1 --branch "$EMSCRIPTEN" https://github.com/emscripten-core/emsdk emsdk
+          emsdk/emsdk install "$EMSCRIPTEN"
+          emsdk/emsdk activate "$EMSCRIPTEN"
+      - name: Archives of the bundled libraries
+        uses: actions/cache@v5
+        with:
+          path: lo/external/tarballs
+          key: tarballs-${{ env.LIBREOFFICE_TAG }}
+      - name: What is already compiled
+        uses: actions/cache/restore@v5
+        with:
+          path: ccache
+          key: ccache-${{ env.LIBREOFFICE_TAG }}-${{ github.run_id }}-${{ inputs.pass }}
+          restore-keys: ccache-${{ env.LIBREOFFICE_TAG }}-
+      - name: Build
+        id: build
+        env:
+          BUILD_MINUTES: "310"
+        run: |
+          source emsdk/emsdk_env.sh
+          export PARALLELISM=$(nproc)
+          ccache -z
+          status=0
+          timeout "${BUILD_MINUTES}m" bash recipe/build.sh lo out > build.log 2>&1 || status=$?
+          ccache -s
+          df -h .
+          tail -n 40 build.log
+          if [ "$status" = 0 ]; then
+            echo "done=true" >> "$GITHUB_OUTPUT"
+          elif [ "$status" = 124 ]; then
+            echo "done=false" >> "$GITHUB_OUTPUT"
+            echo "Out of time: the next pass goes on." >> "$GITHUB_STEP_SUMMARY"
+          else
+            grep -nE 'error:|Error [0-9]|undefined symbol' build.log | tail -n 40
+            exit "$status"
+          fi
+      - name: Keep what is compiled
+        if: always() && steps.build.outcome != 'skipped'
+        uses: actions/cache/save@v5
+        with:
+          path: ccache
+          key: ccache-${{ env.LIBREOFFICE_TAG }}-${{ github.run_id }}-${{ inputs.pass }}
+      - name: Log
+        if: always() && steps.build.outcome != 'skipped'
+        uses: actions/upload-artifact@v6
+        with:
+          name: log-${{ inputs.pass }}
+          path: build.log
+      - name: Engine
+        if: steps.build.outputs.done == 'true'
+        uses: actions/upload-artifact@v6
+        with:
+          name: engine
+          path: out
+          if-no-files-found: error
